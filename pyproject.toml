@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "a-share-intraday-system"
+version = "0.1.0"
+description = "Small and stable A-share intraday opportunity discovery prototype"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "pydantic>=2.6,<3",
+  "PyYAML>=6.0,<7",
+]
+
+[tool.setuptools.packages.find]
+include = ["a_share_intraday_system*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+

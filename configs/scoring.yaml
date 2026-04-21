@@ -1,0 +1,121 @@
+# candidate scoring parameters
+weights:
+  intraday_strength: 0.50
+  chip_structure: 0.30
+  sentiment: 0.15
+  valuation_risk: 0.05
+
+intraday_components:
+  volume_ratio: 0.14
+  price_speed: 0.14
+  vwap_relationship: 0.12
+  early_high_breakout: 0.10
+  turnover_expansion: 0.10
+  opening_strength_15m: 0.10
+  opening_strength_30m: 0.08
+  relative_strength: 0.08
+  drawdown_penalty: 0.06
+  turnover_persistence: 0.05
+  fade_penalty: 0.03
+
+chip_components:
+  concentration_proxy: 0.15
+  overhead_supply_proxy: 0.15
+  turnover_efficiency_proxy: 0.12
+  float_suitability_proxy: 0.10
+  intraday_stability_proxy: 0.08
+  turnover_midpoint_proxy: 0.12
+  prior_high_pressure_proxy: 0.10
+  trapped_volume_penalty: 0.10
+  refined_float_suitability_proxy: 0.04
+  abnormal_volatility_penalty: 0.04
+
+early_window_bars: 3
+hard_filter_extreme_valuation: true
+minimum_turnover_rate: 1.0
+large_float_cap_threshold: 600.0
+backtest_top_n: 2
+report_top_n: 10
+divergence_score_gap_threshold: 12.0
+divergence_weak_sentiment_threshold: 55.0
+divergence_risk_flag_alert_count: 2
+
+# theme aggregation parameters
+theme_dispersion_threshold: 8.0
+theme_risk_flag_ratio_threshold: 0.5
+theme_chip_strength_floor: 72.0
+primary_theme_selection_mode: "priority_then_first"
+theme_priority_order:
+  - "新能源车"
+  - "高景气成长"
+  - "中字头修复"
+  - "高股息防御"
+  - "核心资产"
+  - "机构抱团"
+overlap_watchlist_min_theme_count: 2
+
+# main theme rotation parameters
+strong_theme_score_threshold: 78.0
+strong_theme_intraday_threshold: 80.0
+weakening_theme_dispersion_threshold: 8.0
+weakening_theme_risk_ratio_threshold: 0.5
+observing_theme_candidate_floor: 1
+rotation_label_priority:
+  强主线: 3
+  观察主线: 2
+  弱化主线: 1
+rotation_priority_score_weights:
+  avg_total_score: 0.30
+  leader_score: 0.20
+  avg_intraday_strength: 0.25
+  unique_candidate_count: 0.10
+  risk_flag_ratio: -0.10
+  score_dispersion: -0.05
+focus_action_rank_cutoff:
+  重点盯: 1
+  观察跟踪: 2
+
+# intraday action card parameters
+action_card_templates:
+  强主线_重点盯: "主线强度占优，优先盯龙头承接与突破确认。"
+  强主线_观察跟踪: "主线仍在强区，但更适合看分时确认后再跟踪。"
+  观察主线_观察跟踪: "题材处于观察阶段，重点看分歧后的再一致。"
+  弱化主线_降低优先级: "主线走弱，以风险回避和等待修复为主。"
+  default: "结合主线强弱、分歧和风险占比做盘中研究动作拆解。"
+action_risk_thresholds:
+  high_intraday_strength: 82.0
+  high_dispersion: 8.0
+  high_risk_flag_ratio: 0.5
+leader_only_warning_threshold: 10.0
+
+# minute-gap attribution parameters
+known_session_breaks:
+  - start: "11:30"
+    resume: "13:01"
+known_source_conventions:
+  - name: "eastmoney_lunch_break_resume"
+    previous_time: "11:30"
+    current_time: "13:01"
+allowed_edge_gaps:
+  - position: "open_edge"
+    start: "09:30"
+    end: "09:31"
+  - position: "close_edge"
+    start: "14:59"
+    end: "15:00"
+fetch_incomplete_symbol_shortfall: 2
+
+# source fallback parameters
+source_priority_order:
+  - "akshare"
+  - "tushare"
+  - "baostock"
+fallback_enabled: true
+fallback_on_errors:
+  - "ProxyError"
+  - "Timeout"
+  - "ConnectionError"
+  - "EmptyData"
+  - "SourceIncomplete"
+fallback_exclude_sources:
+  - "mock_market"

@@ -1,0 +1,9 @@
+app_version: "0.1.0"
+data:
+  source_name: "mock_market"
+  validation_enabled: true
+storage:
+  mode: "sqlite"
+logging:
+  level: "INFO"
+
