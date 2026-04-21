@@ -108,8 +108,8 @@ fetch_incomplete_symbol_shortfall: 2
 # source fallback parameters
 source_priority_order:
   - "akshare"
-  - "tushare"
   - "baostock"
+  - "tushare"
 fallback_enabled: true
 fallback_on_errors:
   - "ProxyError"

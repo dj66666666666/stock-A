@@ -154,19 +154,20 @@ class MarketDataValidator:
         gap_issue_breakdown: dict[str, int],
         gap_positions_by_symbol: dict[str, list[dict[str, object]]],
     ) -> None:
+        interval_minutes = self._infer_bar_interval_minutes(bars)
         by_date: dict[date, list[datetime]] = defaultdict(list)
         for bar in bars:
-            if self._is_trading_minute(bar.timestamp):
+            if self._is_trading_bar(bar.timestamp, interval_minutes):
                 by_date[bar.timestamp.date()].append(bar.timestamp)
 
         for trade_date, timestamps in by_date.items():
             ordered = sorted(set(timestamps))
             for previous, current in zip(ordered, ordered[1:]):
-                expected = self._next_trading_minute(previous)
+                expected = self._next_trading_bar(previous, interval_minutes)
                 if expected is None:
                     continue
                 if current > expected:
-                    missing_count = self._count_missing_minutes(previous, current)
+                    missing_count = self._count_missing_bars(previous, current, interval_minutes)
                     if missing_count > 0:
                         issue_type, severity = self._classify_gap_issue(
                             symbol=symbol,
@@ -181,7 +182,7 @@ class MarketDataValidator:
                                 symbol=symbol,
                                 issue_type=issue_type,
                                 message=(
-                                    f"Missing {missing_count} trading minute bar(s) "
+                                    f"Missing {missing_count} trading {interval_minutes}-minute bar(s) "
                                     f"between {previous.isoformat()} and {current.isoformat()} on {trade_date.isoformat()}."
                                 ),
                                 severity=severity,
@@ -204,7 +205,7 @@ class MarketDataValidator:
         bar: MarketBar,
         issues: list[DataQualityIssue],
     ) -> None:
-        if not self._is_trading_minute(bar.timestamp):
+        if not self._is_trading_bar(bar.timestamp, self._infer_bar_interval_minutes([bar])):
             issues.append(
                 DataQualityIssue(
                     symbol=bar.symbol,
@@ -386,37 +387,64 @@ class MarketDataValidator:
                 return True
         return False
 
-    def _is_trading_minute(self, timestamp: datetime) -> bool:
-        """Return whether the timestamp is inside the A-share trading session."""
+    def _is_trading_bar(self, timestamp: datetime, interval_minutes: int) -> bool:
+        """Return whether the timestamp is inside the A-share trading session for one bar interval."""
         if timestamp.weekday() >= 5:
             return False
         current_time = timestamp.time()
-        in_morning = time(9, 30) <= current_time <= time(11, 30)
-        in_afternoon = time(13, 0) <= current_time <= time(15, 0)
+        morning_start = self._session_start_time(interval_minutes, is_afternoon=False)
+        afternoon_start = self._session_start_time(interval_minutes, is_afternoon=True)
+        in_morning = morning_start <= current_time <= time(11, 30)
+        in_afternoon = afternoon_start <= current_time <= time(15, 0)
         return in_morning or in_afternoon
 
-    def _next_trading_minute(self, timestamp: datetime) -> datetime | None:
-        """Return the next valid trading minute within the same trading day."""
-        next_minute = timestamp + timedelta(minutes=1)
+    def _next_trading_bar(self, timestamp: datetime, interval_minutes: int) -> datetime | None:
+        """Return the next valid trading bar within the same trading day."""
+        next_bar = timestamp + timedelta(minutes=interval_minutes)
         for session_break in self.config.scoring.known_session_breaks:
             break_start = self._parse_hhmm(session_break.get("start", "11:30"))
             break_resume = self._parse_hhmm(session_break.get("resume", "13:01"))
             if timestamp.time() == break_start:
-                return datetime.combine(timestamp.date(), break_resume)
-            if break_start < next_minute.time() < break_resume:
-                return datetime.combine(timestamp.date(), break_resume)
-        if next_minute.time() > time(15, 0):
+                aligned_resume = self._session_start_time(interval_minutes, is_afternoon=True)
+                return datetime.combine(timestamp.date(), aligned_resume)
+            if break_start < next_bar.time() < break_resume:
+                aligned_resume = self._session_start_time(interval_minutes, is_afternoon=True)
+                return datetime.combine(timestamp.date(), aligned_resume)
+        if next_bar.time() > time(15, 0):
             return None
-        return next_minute
+        return next_bar
 
-    def _count_missing_minutes(self, previous: datetime, current: datetime) -> int:
-        """Count missing trading minutes between two observed timestamps."""
+    def _count_missing_bars(self, previous: datetime, current: datetime, interval_minutes: int) -> int:
+        """Count missing trading bars between two observed timestamps."""
         missing = 0
-        pointer = self._next_trading_minute(previous)
+        pointer = self._next_trading_bar(previous, interval_minutes)
         while pointer is not None and pointer < current:
             missing += 1
-            pointer = self._next_trading_minute(pointer)
+            pointer = self._next_trading_bar(pointer, interval_minutes)
         return missing
+
+    def _infer_bar_interval_minutes(self, bars: list[MarketBar]) -> int:
+        """Infer bar interval from quality status or observed timestamps."""
+        quality_statuses = {bar.quality_status for bar in bars}
+        if any(status.startswith("raw_5m") for status in quality_statuses):
+            return 5
+        ordered = sorted({bar.timestamp for bar in bars})
+        deltas = [
+            int((current - previous).total_seconds() // 60)
+            for previous, current in zip(ordered, ordered[1:])
+            if 0 < int((current - previous).total_seconds() // 60) <= 30
+        ]
+        if deltas and min(deltas) >= 5:
+            return 5
+        return 1
+
+    def _session_start_time(self, interval_minutes: int, is_afternoon: bool) -> time:
+        """Return the first valid bar timestamp for one session and interval."""
+        if interval_minutes <= 1:
+            return time(13, 1) if is_afternoon else time(9, 30)
+        start_hour, start_minute = (13, 0) if is_afternoon else (9, 30)
+        start_dt = datetime(2000, 1, 1, start_hour, start_minute) + timedelta(minutes=interval_minutes)
+        return start_dt.time()
 
     def _parse_hhmm(self, value: str) -> time:
         """Parse HH:MM strings from config."""

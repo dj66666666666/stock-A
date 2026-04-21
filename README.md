@@ -68,6 +68,14 @@ Render the latest report:
 python -m a_share_intraday_system.main report
 ```
 
+Run repeated real-source acceptance checks:
+
+```bash
+python -m a_share_intraday_system.main --source akshare source-acceptance --runs 3
+python -m a_share_intraday_system.main --source akshare source-acceptance --runs 5 --compare-source tushare
+python -m a_share_intraday_system.main --source baostock source-acceptance --runs 5 --trade-date 2025-04-18 --bar-frequency 5
+```
+
 ## CLI Source Switching
 
 The CLI now supports a minimal source switch:
@@ -83,6 +91,7 @@ Current behavior:
 - `mock` remains the default and recommended stable path
 - `akshare` is a minimal compatibility entry only
 - the rest of the pipeline stays unchanged because the adapter follows the same minute-bar schema contract
+- `source-acceptance` is the recommended next step for validating real-source stability before deeper strategy iteration
 
 ## Scoring Philosophy
 
@@ -115,6 +124,33 @@ The report currently includes:
 
 JSON output keeps the structured fields for future programmatic use.
 Markdown output is optimized for human scanning.
+
+## Real-Source Acceptance
+
+For real-data validation, use `source-acceptance` instead of jumping straight into factor tuning.
+It is designed to answer:
+
+- how often fallback is triggered
+- which symbols more often show gap issues
+- whether the selected source changes during repeated runs
+- how the primary source and one backup source differ in bar counts
+
+The acceptance summary stays at the data-quality and source-routing layer.
+It does not change the stock scoring chain.
+
+For the current free-source setup, the most practical stability path is:
+
+- use `baostock` for historical `5` minute acceptance checks
+- use `akshare` as an experimental real-time probe only
+- compare repeated runs on one fixed `trade_date` before trusting the route in regular research
+
+Recommended stable baseline command:
+
+```bash
+python -m a_share_intraday_system.main --source baostock source-acceptance --runs 5 --trade-date 2025-04-18 --bar-frequency 5
+```
+
+This `baostock 5m historical acceptance` path has now been validated as the current repeatable free-source baseline.
 
 ## Docs
 

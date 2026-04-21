@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from statistics import mean, pstdev
 
 from a_share_intraday_system.agents.manager.schemas import ManagerRunReport
+from a_share_intraday_system.shared.base_models import RunReport
 from a_share_intraday_system.shared.config import AppConfig
 from a_share_intraday_system.shared.utils import ensure_directory
 
@@ -31,6 +33,18 @@ class ReportWriter:
         """Write report as markdown."""
         path = self.config.paths.reports_dir / f"{report.metadata.run_id}.md"
         path.write_text("\n".join(self.render_markdown_lines(report)), encoding="utf-8")
+        return path
+
+    def write_source_acceptance_json(self, report: RunReport) -> Path:
+        """Write a source acceptance report as json."""
+        path = self.config.paths.reports_dir / self._source_acceptance_filename("json", report)
+        path.write_text(report.model_dump_json(indent=2, exclude_none=True), encoding="utf-8")
+        return path
+
+    def write_source_acceptance_markdown(self, report: RunReport) -> Path:
+        """Write a source acceptance report as markdown."""
+        path = self.config.paths.reports_dir / self._source_acceptance_filename("md", report)
+        path.write_text("\n".join(self.render_source_acceptance_lines(report)), encoding="utf-8")
         return path
 
     def latest_json_report(self) -> Path | None:
@@ -158,6 +172,180 @@ class ReportWriter:
         lines.extend(["", "## Risk Flags", ""])
         lines.extend([f"- {flag}" for flag in report.risk_flags] or ["- none"])
         return lines
+
+    def render_source_acceptance_lines(self, report: RunReport) -> list[str]:
+        """Render a repeated-run source acceptance summary in markdown."""
+        payload = report.payload if isinstance(report.payload, dict) else {}
+        stability = payload.get("stability_summary", {})
+        comparison = payload.get("source_comparison_summary", {})
+        iterations = payload.get("iterations", [])
+
+        lines = [
+            "# Source Acceptance Report",
+            "",
+            "## Overview",
+            "",
+            f"- status: {report.status}",
+            f"- summary: {report.summary}",
+            f"- requested_source: {payload.get('requested_source', 'n/a')}",
+            f"- compare_source: {payload.get('compare_source', 'n/a')}",
+            f"- run_count: {payload.get('run_count', 'n/a')}",
+            f"- acceptance_mode: {payload.get('acceptance_mode', 'n/a')}",
+            f"- trade_date: {payload.get('trade_date', 'n/a')}",
+            f"- bar_frequency: {payload.get('bar_frequency', 'n/a')}",
+            f"- next_action: {report.next_action}",
+            "",
+            "## Stability Summary",
+            "",
+            f"- pass_run_count: {stability.get('pass_run_count', 0)}",
+            f"- blocked_run_count: {stability.get('blocked_run_count', 0)}",
+            f"- fallback_run_count: {stability.get('fallback_run_count', 0)}",
+            f"- fallback_rate: {stability.get('fallback_rate', 0.0)}",
+            f"- selected_source_counts: {stability.get('selected_source_counts', {})}",
+            f"- fallback_reason_counts: {stability.get('fallback_reason_counts', {})}",
+            f"- run_error_counts: {stability.get('run_error_counts', {})}",
+            f"- attempt_status_counts: {stability.get('attempt_status_counts', {})}",
+            f"- attempt_reason_counts: {stability.get('attempt_reason_counts', {})}",
+            f"- attempt_status_by_source: {stability.get('attempt_status_by_source', {})}",
+            f"- issue_type_counts: {stability.get('issue_type_counts', {})}",
+            f"- gap_issue_counts: {stability.get('gap_issue_counts', {})}",
+            "",
+            "## Gap Hotspots",
+            "",
+        ]
+        lines.extend(self._render_source_acceptance_rank_table(stability.get("symbols_most_gap_prone", []), "gap"))
+        lines.extend(["", "## Symbol Stability", ""])
+        lines.extend(self._render_symbol_stability_table(stability.get("symbol_stability", [])))
+        lines.extend(["", "## Source Comparison", ""])
+        lines.extend(self._render_source_comparison_table(comparison))
+        lines.extend(["", "## Iteration Details", ""])
+        lines.extend(self._render_acceptance_iteration_table(iterations))
+        lines.extend(["", "## Attempt Diagnostics", ""])
+        lines.extend(self._render_acceptance_attempt_details(iterations))
+        lines.extend(["", "## Risk Flags", ""])
+        lines.extend([f"- {flag}" for flag in report.risk_flags] or ["- none"])
+        return lines
+
+    def _source_acceptance_filename(self, extension: str, report: RunReport) -> str:
+        """Build a stable filename for source acceptance artifacts."""
+        payload = report.payload if isinstance(report.payload, dict) else {}
+        source_name = str(payload.get("requested_source", "unknown_source"))
+        timestamp = str(payload.get("acceptance_report_id", datetime.now().strftime("%Y%m%d_%H%M%S")))
+        return f"source_acceptance_{source_name}_{timestamp}.{extension}"
+
+    def _render_source_acceptance_rank_table(self, rows: list[dict], label: str) -> list[str]:
+        """Render one compact hotspot table for source acceptance."""
+        if not rows:
+            return ["No hotspot symbols detected."]
+        lines = [
+            f"| symbol | {label}_count | avg_bar_count | min_bar_count | max_bar_count |",
+            "| --- | ---: | ---: | ---: | ---: |",
+        ]
+        for row in rows:
+            lines.append(
+                f"| {row.get('symbol', 'n/a')} | {row.get('count', 'n/a')} | "
+                f"{row.get('avg_bar_count', 'n/a')} | {row.get('min_bar_count', 'n/a')} | "
+                f"{row.get('max_bar_count', 'n/a')} |"
+            )
+        return lines
+
+    def _render_symbol_stability_table(self, rows: list[dict]) -> list[str]:
+        """Render per-symbol repeated-run stability statistics."""
+        if not rows:
+            return ["No symbol stability samples available."]
+        lines = [
+            "| symbol | sample_count | avg_bar_count | min_bar_count | max_bar_count | gap_issue_count | issue_count | suspected_fetch_incomplete_hits |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        for row in rows:
+            lines.append(
+                f"| {row.get('symbol', 'n/a')} | {row.get('sample_count', 'n/a')} | "
+                f"{row.get('avg_bar_count', 'n/a')} | {row.get('min_bar_count', 'n/a')} | "
+                f"{row.get('max_bar_count', 'n/a')} | {row.get('gap_issue_count', 'n/a')} | "
+                f"{row.get('issue_count', 'n/a')} | {row.get('suspected_fetch_incomplete_hits', 'n/a')} |"
+            )
+        return lines
+
+    def _render_source_comparison_table(self, comparison: dict) -> list[str]:
+        """Render source comparison summary for acceptance review."""
+        if not comparison.get("comparison_enabled"):
+            lines = ["Source comparison was not enabled for this acceptance run."]
+            errors = comparison.get("comparison_errors", [])
+            if errors:
+                lines.append("")
+                lines.append(f"- comparison_errors: {errors}")
+            return lines
+        lines = [
+            f"- compare_source: {comparison.get('compare_source', 'n/a')}",
+            f"- iterations_compared: {comparison.get('iterations_compared', 0)}",
+            f"- primary_selected_source_counts: {comparison.get('primary_selected_source_counts', {})}",
+            f"- compare_selected_source_counts: {comparison.get('compare_selected_source_counts', {})}",
+            f"- avg_total_bar_delta: {comparison.get('avg_total_bar_delta', 0.0)}",
+            f"- max_abs_total_bar_delta: {comparison.get('max_abs_total_bar_delta', 0)}",
+            f"- comparison_errors: {comparison.get('comparison_errors', [])}",
+            "",
+        ]
+        rows = comparison.get("symbol_bar_delta_summary", [])
+        if not rows:
+            lines.append("No symbol-level bar deltas detected.")
+            return lines
+        lines.extend(
+            [
+                "| symbol | avg_bar_delta | max_abs_bar_delta |",
+                "| --- | ---: | ---: |",
+            ]
+        )
+        for row in rows:
+            lines.append(
+                f"| {row.get('symbol', 'n/a')} | {row.get('avg_bar_delta', 'n/a')} | "
+                f"{row.get('max_abs_bar_delta', 'n/a')} |"
+            )
+        return lines
+
+    def _render_acceptance_iteration_table(self, rows: list[dict]) -> list[str]:
+        """Render repeated-run iteration details."""
+        if not rows:
+            return ["No acceptance iterations recorded."]
+        lines = [
+            "| iteration | status | source_selected | fallback_triggered | fallback_reason | data_quality_issue_count | blocked_scoring |",
+            "| ---: | --- | --- | --- | --- | ---: | --- |",
+        ]
+        for row in rows:
+            lines.append(
+                f"| {row.get('iteration', 'n/a')} | {row.get('status', 'n/a')} | "
+                f"{row.get('source_selected', 'n/a')} | {row.get('fallback_triggered', 'n/a')} | "
+                f"{row.get('fallback_reason', 'none') or 'none'} | {row.get('data_quality_issue_count', 'n/a')} | "
+                f"{row.get('blocked_scoring', 'n/a')} |"
+            )
+        return lines
+
+    def _render_acceptance_attempt_details(self, rows: list[dict]) -> list[str]:
+        """Render per-iteration source-attempt diagnostics."""
+        if not rows:
+            return ["No attempt diagnostics recorded."]
+        lines: list[str] = []
+        for row in rows:
+            lines.extend([f"### Iteration {row.get('iteration', 'n/a')}", ""])
+            attempts = row.get("attempt_details", [])
+            if not attempts:
+                lines.append("No source attempts captured.")
+                lines.append("")
+                continue
+            lines.extend(
+                [
+                    "| source | status | classified_reason | row_count | returned_symbol_count | quality_status_counts | error_type | error_message |",
+                    "| --- | --- | --- | ---: | ---: | --- | --- | --- |",
+                ]
+            )
+            for attempt in attempts:
+                lines.append(
+                    f"| {attempt.get('source', 'n/a')} | {attempt.get('status', 'n/a')} | "
+                    f"{attempt.get('classified_reason', 'none') or 'none'} | {attempt.get('row_count', 0)} | "
+                    f"{attempt.get('returned_symbol_count', 0)} | {attempt.get('quality_status_counts', {})} | "
+                    f"{attempt.get('error_type', 'none') or 'none'} | {attempt.get('error_message', 'none') or 'none'} |"
+                )
+            lines.append("")
+        return lines[:-1] if lines else lines
 
     def _render_candidates_table(self, candidates: list[dict]) -> list[str]:
         """Render a compact table for top candidates."""

@@ -80,3 +80,35 @@ Use the report as a review note:
 - `weakening` does not mean no rebound attempt, only lower current research priority
 - `action cards` are research prompts, not trading signals
 - the system remains mock-first until the real data adapter is expanded and validated
+
+## Source Acceptance Usage
+
+When validating a real minute source, prefer `source-acceptance` over a single `score` run.
+
+The acceptance report focuses on:
+
+- `selected_source_counts`: whether the requested source is consistently selected
+- `fallback_reason_counts`: how often routing falls back before validator-level checks
+- `acceptance_mode`: whether the run is a live probe or a historical snapshot
+- `trade_date` and `bar_frequency`: the exact historical validation context
+- `gap_issue_counts`: which gap categories are most common
+- `symbols_most_gap_prone`: which symbols more often trigger missing-bar style issues
+- `symbol_stability`: whether bar counts stay stable across repeated runs
+- `source_comparison_summary`: how the primary source differs from one backup source in bar-count output
+
+This layer is for source validation and operational confidence.
+It should be read before making any conclusions about the quality of factor ranking on real intraday data.
+
+If the goal is a stable free-source validation loop, prefer:
+
+- `--source baostock`
+- `--trade-date YYYY-MM-DD`
+- `--bar-frequency 5`
+
+This mode is less suitable for intraday immediacy, but much better for repeatable stability diagnostics.
+
+Recommended validated baseline:
+
+```bash
+python -m a_share_intraday_system.main --source baostock source-acceptance --runs 5 --trade-date 2025-04-18 --bar-frequency 5
+```

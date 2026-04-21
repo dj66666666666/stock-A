@@ -34,6 +34,28 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("fetch-data", help="Run mock data pipeline only.")
     subparsers.add_parser("score", help="Run end-to-end scoring pipeline.")
     subparsers.add_parser("report", help="Render the latest report to markdown.")
+    acceptance_parser = subparsers.add_parser(
+        "source-acceptance",
+        help="Run repeated real-source validation checks and summarize stability.",
+    )
+    acceptance_parser.add_argument("--runs", type=int, default=3, help="How many repeated runs to execute.")
+    acceptance_parser.add_argument(
+        "--compare-source",
+        choices=["akshare", "baostock", "tushare"],
+        default=None,
+        help="Optional backup source used for a lightweight output comparison.",
+    )
+    acceptance_parser.add_argument(
+        "--trade-date",
+        default=None,
+        help="Historical trade date in YYYY-MM-DD format for repeatable acceptance checks.",
+    )
+    acceptance_parser.add_argument(
+        "--bar-frequency",
+        choices=["1", "5"],
+        default="1",
+        help="Minute bar frequency used during source acceptance. Use 5 for baostock historical stability checks.",
+    )
     return parser
 
 
@@ -71,6 +93,30 @@ def handle_report(config: AppConfig) -> None:
     print(json.dumps({"status": "ok", "report_path": str(report_path) if report_path else None}, ensure_ascii=False, indent=2))
 
 
+def handle_source_acceptance(
+    config: AppConfig,
+    runs: int,
+    compare_source: str | None,
+    trade_date: str | None,
+    bar_frequency: str,
+) -> None:
+    """Run repeated real-source acceptance checks."""
+    orchestrator = SystemOrchestrator(config=config)
+    source_mapping = {
+        None: None,
+        "akshare": "akshare",
+        "baostock": "baostock",
+        "tushare": "tushare",
+    }
+    report = orchestrator.run_source_acceptance(
+        run_count=runs,
+        compare_source=source_mapping[compare_source],
+        trade_date=trade_date,
+        bar_frequency=bar_frequency,
+    )
+    print(json.dumps(report.model_dump(mode="json"), ensure_ascii=False, indent=2))
+
+
 def main() -> None:
     """CLI main function."""
     parser = build_parser()
@@ -89,14 +135,23 @@ def main() -> None:
         extra={"command": args.command, "env": args.env, "source": args.source},
     )
 
+    if args.command == "source-acceptance":
+        handle_source_acceptance(
+            config,
+            runs=args.runs,
+            compare_source=args.compare_source,
+            trade_date=args.trade_date,
+            bar_frequency=args.bar_frequency,
+        )
+        return
+
     handlers = {
         "init": handle_init,
         "fetch-data": handle_fetch_data,
         "score": handle_score,
         "report": handle_report,
     }
-    handler = handlers[args.command]
-    handler(config)
+    handlers[args.command](config)
 
 
 if __name__ == "__main__":

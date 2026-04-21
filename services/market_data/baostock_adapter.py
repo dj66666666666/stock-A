@@ -93,8 +93,10 @@ def _collect_rows(result: Any, normalized_symbol: str, version: str, frequency: 
 def _parse_baostock_timestamp(date_value: str, time_value: str, frequency: str) -> datetime:
     """Parse baostock date/time values into a Python datetime."""
     time_digits = "".join(char for char in time_value if char.isdigit())
-    if len(time_digits) >= 6:
-        hhmmss = time_digits[-6:]
+    if len(time_digits) >= 14:
+        hhmmss = time_digits[8:14]
+    elif len(time_digits) >= 6:
+        hhmmss = time_digits[:6]
     else:
         padded = time_digits.rjust(6, "0")
         hhmmss = padded[-6:]
